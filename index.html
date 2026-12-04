@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0,viewport-fit=cover">
+<meta name="theme-color" content="#131F24">
+<meta name="description" content="CodeMaster — học lập trình, tiếng Anh và toán qua nhiệm vụ hằng ngày, từ số 0 đến internship-ready.">
+<title>CodeMaster V4</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+
+<div id="boot" class="boot">
+  <div class="boot-logo">🚀</div>
+  <div class="boot-title">CodeMaster</div>
+  <div class="boot-sub">Đang tải…</div>
+</div>
+
+<div id="app" hidden>
+  <header class="topbar" id="topbar"></header>
+  <main class="stage" id="stage"></main>
+  <nav class="bnav" id="bnav"></nav>
+</div>
+
+<div id="overlay"></div>
+<div id="toasts"></div>
+
+<noscript>
+  <p style="padding:24px;color:#fff;font-family:sans-serif">
+    CodeMaster cần JavaScript để chạy. Hãy bật JavaScript rồi tải lại trang.
+  </p>
+</noscript>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

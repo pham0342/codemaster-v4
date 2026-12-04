@@ -1,0 +1,16 @@
+{
+  "name": "codemaster-v4",
+  "version": "4.0.0",
+  "private": true,
+  "description": "CodeMaster — app học lập trình, tiếng Anh và toán qua nhiệm vụ hằng ngày",
+  "scripts": {
+    "start": "python3 -m http.server 8000",
+    "test": "node tests/test-app.js && node tests/test-paths.js",
+    "test:main": "node tests/test-app.js",
+    "test:paths": "node tests/test-paths.js",
+    "shots": "node tests/shots.js"
+  },
+  "devDependencies": {
+    "playwright": "^1.49.0"
+  }
+}

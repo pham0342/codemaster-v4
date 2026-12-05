@@ -6,6 +6,7 @@
 
 import { dbGet, dbSet, dbClearAll } from './db.js';
 import { todayStr, daysBetween, clamp } from './ui.js';
+import { genSyncId, pushState, pullState } from './sync.js';
 
 export const STATE_KEY = 'state';
 export const LEGACY_V3_KEY = 'cmaster3';
@@ -83,6 +84,10 @@ function freshState() {
 
     settings: { sound: true, bilingual: true },
 
+    /* Đồng bộ nhiều máy qua Supabase (xem core/sync.js). id = null nghĩa là
+       chưa bật đồng bộ — mọi thứ vẫn chỉ ở local, đúng mặc định cũ. */
+    sync: { id: null, lastPushedAt: null, lastPulledAt: null },
+
     ui: { moreOpen: false },   // trạng thái gập/mở của các khối phụ
 
     stats: { missionsDone: 0, exercisesRight: 0, exercisesWrong: 0, maxCombo: 0, shipped: 0 },
@@ -130,9 +135,56 @@ export async function flush() {
       await dbSet('kv', STATE_KEY, S);
     } while (dirty);
     announceSaved();
+    schedulePush();
   } finally {
     savingNow = false;
   }
+}
+
+/* ---------- Đồng bộ nhiều máy (core/sync.js) ----------
+   Best-effort: không bao giờ chặn flush() cục bộ, không bao giờ chặn việc học
+   nếu mạng lỗi (§17). Debounce 1.5s để không gọi API mỗi lần flush liên tục. */
+let pushTimer = null;
+
+function schedulePush() {
+  if (!S.sync.id) return;
+  clearTimeout(pushTimer);
+  const syncId = S.sync.id;
+  pushTimer = setTimeout(() => {
+    pushState(syncId, S)
+      .then(() => { S.sync.lastPushedAt = new Date().toISOString(); })
+      .catch(() => { /* offline hoặc lỗi mạng — im lặng bỏ qua, state local vẫn nguyên vẹn */ });
+  }, 1500);
+}
+
+/** Bật đồng bộ lần đầu: sinh mã mới, lưu, và đẩy state hiện tại lên ngay. */
+export function enableSync() {
+  if (S.sync.id) return S.sync.id;
+  S.sync.id = genSyncId();
+  flush();
+  return S.sync.id;
+}
+
+/** Đẩy ngay, không chờ debounce — dùng cho nút "Đồng bộ ngay". */
+export async function pushNow() {
+  if (!S.sync.id) throw new Error('Chưa bật đồng bộ');
+  await pushState(S.sync.id, S);
+  S.sync.lastPushedAt = new Date().toISOString();
+}
+
+/**
+ * Nhập mã đồng bộ từ máy khác: TẢI VỀ VÀ THAY THẾ TOÀN BỘ state cục bộ.
+ * Đây là hành động phá huỷ — màn hình gọi hàm này phải tự confirm trước,
+ * giống cách resetAll()/importJson() đã làm.
+ */
+export async function pullAndApply(syncId) {
+  const { state, updatedAt } = await pullState(syncId);
+  S = mergeDeep(freshState(), state);
+  S.version = STATE_VERSION;
+  S.sync.id = syncId;
+  S.sync.lastPulledAt = new Date().toISOString();
+  await flush();
+  return updatedAt;
 }
 
 /** Báo cho UI biết vừa lưu xong, để hiện "Đã tự động lưu". */

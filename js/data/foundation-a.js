@@ -283,6 +283,10 @@ export const FOUNDATION_A = [
       runner: 'local',
       evidenceType: 'text',
       evidencePrompt: 'Dán đường dẫn đầy đủ (full path) tới file main.py của bạn',
+      verify: [
+        { path: 'hello', type: 'dir' },
+        { path: 'hello/main.py', type: 'file' },
+      ],
       checklist: [
         'Đã tạo folder tên `hello`',
         'Bên trong có file `main.py`',

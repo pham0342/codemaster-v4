@@ -19,6 +19,9 @@ import {
 } from '../core/state.js';
 import { findLesson, resourcesForWeek } from '../data/curriculum.js';
 import { createExercise, bindExercise, hintsFor, evidenceKind } from './exercises.js';
+import { checkGrammar } from './grammar.js';
+import { supportsWorkspace, getWorkspaceHandle, pickWorkspace, verifyEntries } from '../core/workspace.js';
+import { vfsLoad, vfsSave, vfsRun, vfsVerifyEntries, vfsTreeLines } from '../core/vfs.js';
 
 /* ---------- Chế độ năng lượng (roadmap §4) ---------- */
 export const MODES = {
@@ -342,11 +345,16 @@ function renderEnglish() {
     <div class="sec-label">Micro-task</div>
     <div class="card">
       <p class="small mb-s">${mini(e.workplaceTask)}</p>
+      <div class="xsmall dim mb-s">Viết theo cách của riêng bạn — không cần giống câu mẫu. Bấm "Kiểm tra ngữ pháp" để xem gợi ý sửa lỗi và chính tả.</div>
       <textarea class="input" id="en-task" rows="4" placeholder="Viết bằng tiếng Anh…">${esc(M.englishText)}</textarea>
       <div class="row between mt-s">
         <span class="xsmall dim" id="en-count">0 / ${e.minWords || 10} từ</span>
-        <button class="btn btn-s btn-ghost" id="en-hint">Xem câu mẫu</button>
+        <div class="btn-row" style="gap:8px">
+          <button class="btn btn-s btn-ghost" id="en-grammar">🔍 Kiểm tra ngữ pháp</button>
+          <button class="btn btn-s btn-ghost" id="en-hint">Xem câu mẫu</button>
+        </div>
       </div>
+      <div id="en-grammar-box"></div>
       <div id="en-hint-box"></div>
     </div>
     <div class="note info"><span class="ni">💡</span><div>Thuật ngữ kỹ thuật luôn giữ nguyên tiếng Anh: <code class="inline">request</code>, <code class="inline">endpoint</code>, <code class="inline">dependency</code> — không dịch sang tiếng Việt.</div></div>
@@ -377,8 +385,37 @@ function renderEnglish() {
   if (ss) ss.onclick = () => { speak(e.sentence.en); M.englishSpoken = true; };
 
   $('#en-hint').onclick = () => {
-    $('#en-hint-box').innerHTML = `<div class="note tip" style="margin-top:10px"><span class="ni">✍️</span><div>${mini(e.taskHint || 'Viết ngắn, đúng, dùng từ trong danh sách trên.')}</div></div>`;
+    $('#en-hint-box').innerHTML = `<div class="note tip" style="margin-top:10px"><span class="ni">✍️</span><div><strong>Một cách viết khả dĩ</strong> (không phải đáp án duy nhất): ${mini(e.taskHint || 'Viết ngắn, đúng, dùng từ trong danh sách trên.')}</div></div>`;
     $('#en-hint').disabled = true;
+  };
+
+  let grammarBusy = false;
+  $('#en-grammar').onclick = async () => {
+    const text = ta.value.trim();
+    const box = $('#en-grammar-box');
+    const btn = $('#en-grammar');
+    if (!text) { toast('Viết câu trước đã', 'red'); return; }
+    if (grammarBusy) return;
+    grammarBusy = true;
+    btn.disabled = true;
+    btn.textContent = 'Đang kiểm tra…';
+    box.innerHTML = '';
+    try {
+      const issues = await checkGrammar(text);
+      box.innerHTML = issues.length
+        ? `<div class="note warn" style="margin-top:10px"><span class="ni">✍️</span><div>
+            ${issues.map((it) => `<div class="mb-s">“${esc(it.original)}” — ${esc(it.message)}${
+              it.suggestions.length ? ` → gợi ý: <em>${it.suggestions.map(esc).join(', ')}</em>` : ''
+            }</div>`).join('')}
+          </div></div>`
+        : `<div class="note tip" style="margin-top:10px"><span class="ni">✅</span><div>Không thấy lỗi ngữ pháp/chính tả rõ ràng.</div></div>`;
+    } catch {
+      box.innerHTML = `<div class="note plain" style="margin-top:10px"><span class="ni">⚠️</span><div>Không kiểm tra được lúc này (có thể do mạng) — không sao, bạn vẫn tiếp tục bình thường.</div></div>`;
+    } finally {
+      grammarBusy = false;
+      btn.disabled = false;
+      btn.textContent = '🔍 Kiểm tra ngữ pháp';
+    }
   };
 
   nextBtn.onclick = () => {
@@ -593,6 +630,18 @@ function renderShip() {
       ${lab.runner === 'sql' ? '<button class="btn btn-s btn-blue mt-s" id="go-sqllab">Mở SQL Lab →</button>' : ''}
     </div>
 
+    ${lab.verify ? `
+    <div class="sec-label">Kiểm tra tự động</div>
+    <div class="card" id="ws-card">
+      <div class="btn-row mb-s">
+        <button class="btn btn-s btn-ghost" id="ws-tab-virtual">🧪 Workspace giả lập (mọi máy)</button>
+        ${supportsWorkspace() ? '<button class="btn btn-s btn-ghost" id="ws-tab-real">📁 Folder thật trên máy</button>' : ''}
+      </div>
+      <div class="xsmall dim mb-s" id="ws-status">Đang kiểm tra…</div>
+      <div id="ws-result"></div>
+      <div id="ws-actions"></div>
+    </div>` : ''}
+
     <div class="sec-label">Checklist</div>
     ${items.map((c, i) => `
       <div class="check ${M.checklist[i] ? 'on' : ''}" data-chk="${i}">
@@ -634,6 +683,13 @@ function renderShip() {
   const gs = $('#go-sqllab');
   if (gs) gs.onclick = () => { closeMission(true); location.hash = '#/lab/sql'; };
 
+  if (lab.verify) {
+    const tv = $('#ws-tab-virtual'); const tr = $('#ws-tab-real');
+    if (tv) tv.onclick = () => initVirtualWorkspacePanel(lab.verify);
+    if (tr) tr.onclick = () => initWorkspacePanel(lab.verify);
+    initVirtualWorkspacePanel(lab.verify);
+  }
+
   $('#ship-later').onclick = () => finishMission({ shipped: false });
   $('#ship-done').onclick = () => {
     const items2 = M.lesson.lab.checklist || [];
@@ -648,6 +704,108 @@ function renderShip() {
   };
 
   updateShipNote();
+}
+
+/* ---------- Workspace giả lập trong app (vfs) — hoạt động trên mọi máy ----------
+   Mô phỏng terminal tối giản: mkdir/touch/ls/cat/echo/rm. Không đụng file thật,
+   không cần quyền, dùng được trên điện thoại. Mặc định là tab chính của Ship. */
+async function initVirtualWorkspacePanel(verify) {
+  const status = $('#ws-status');
+  const result = $('#ws-result');
+  const actions = $('#ws-actions');
+  if (!status || !actions) return;
+
+  let map = await vfsLoad();
+
+  const renderAll = (output) => {
+    const rows = vfsVerifyEntries(map, verify);
+    status.textContent = 'Workspace giả lập trong app — chạy lệnh terminal tối giản dưới đây, kết quả kiểm tra tự động theo lệnh bạn chạy.';
+    result.innerHTML = rows.map((r) => `
+      <div class="kv"><span class="k">${r.ok ? '✅' : '❌'} ${esc(r.path)}</span><span class="v" style="color:${r.ok ? 'var(--g)' : 'var(--red)'}">${esc(r.message)}</span></div>
+    `).join('')
+      + `<pre class="mono xsmall" id="vfs-tree" style="margin-top:8px;white-space:pre-wrap">${esc(vfsTreeLines(map).join('\n'))}</pre>`
+      + (output !== undefined ? `<div class="xsmall mono mt-s" id="vfs-out">${esc(output)}</div>` : '<div class="xsmall mono mt-s" id="vfs-out"></div>');
+  };
+
+  actions.innerHTML = `
+    <div class="btn-row">
+      <input class="input mono" id="vfs-cmd" placeholder="mkdir hello  ·  touch hello/main.py  ·  ls  ·  cat hello/main.py">
+      <button class="btn btn-s btn-blue" id="vfs-run" style="flex:0 0 auto">Chạy</button>
+    </div>
+    <button class="btn btn-s btn-ghost mt-s" id="vfs-reset">🧹 Xoá sạch workspace giả lập</button>`;
+
+  renderAll();
+
+  const runLine = async () => {
+    const input = $('#vfs-cmd');
+    const line = input.value;
+    if (!line.trim()) return;
+    let out;
+    try { out = vfsRun(map, line).output; } catch (err) { out = '❌ ' + err.message; }
+    await vfsSave(map);
+    input.value = '';
+    renderAll(out);
+    sfx.tap();
+  };
+  $('#vfs-run').onclick = runLine;
+  $('#vfs-cmd').onkeydown = (e) => { if (e.key === 'Enter') runLine(); };
+  $('#vfs-reset').onclick = async () => {
+    const yes = await confirmDialog({ title: 'Xoá sạch workspace giả lập?', body: 'Mọi folder/file bạn tạo trong workspace giả lập sẽ mất. Không ảnh hưởng tới máy thật.', okText: 'Xoá sạch', okClass: 'btn-red' });
+    if (!yes) return;
+    map = {};
+    await vfsSave(map);
+    renderAll('Đã xoá sạch.');
+  };
+}
+
+/* ---------- Workspace thật: kiểm tra file/folder có tồn tại trên máy không ----------
+   Chỉ Chrome/Edge desktop hỗ trợ (File System Access API). Nơi khác tự rơi về
+   tự khai qua checklist — không có gì bị chặn thêm, đúng bất biến §5.1. */
+async function initWorkspacePanel(verify) {
+  const status = $('#ws-status');
+  const actions = $('#ws-actions');
+  const result = $('#ws-result');
+  if (!status || !actions) return;
+
+  if (!supportsWorkspace()) {
+    status.textContent = 'Trình duyệt/thiết bị này không hỗ trợ kiểm tra tự động (cần Chrome hoặc Edge trên máy tính) — cứ tự tick checklist bên dưới như bình thường.';
+    return;
+  }
+
+  const renderResults = (rows) => {
+    result.innerHTML = rows.map((r) => `
+      <div class="kv"><span class="k">${r.ok ? '✅' : '❌'} ${esc(r.path)}</span><span class="v" style="color:${r.ok ? 'var(--g)' : 'var(--red)'}">${esc(r.message)}</span></div>
+    `).join('');
+  };
+
+  const showChecked = async (handle) => {
+    status.innerHTML = `Folder: <strong>${esc(handle.name)}</strong>`;
+    actions.innerHTML = `<button class="btn btn-s btn-ghost" id="ws-recheck">🔍 Kiểm tra lại</button><button class="btn btn-s btn-ghost" id="ws-change">Đổi folder</button>`;
+    $('#ws-recheck').onclick = async () => {
+      result.innerHTML = 'Đang kiểm tra…';
+      renderResults(await verifyEntries(handle, verify));
+      sfx.tap();
+    };
+    $('#ws-change').onclick = async () => {
+      try { await pickWorkspace(); } catch (err) { toast(err.message, 'red', 3200); return; }
+      initWorkspacePanel(verify);
+    };
+    renderResults(await verifyEntries(handle, verify));
+  };
+
+  const handle = await getWorkspaceHandle().catch(() => null);
+  if (handle) { showChecked(handle); return; }
+
+  status.textContent = 'Chưa chọn folder làm việc trên máy.';
+  actions.innerHTML = `<button class="btn btn-s btn-blue" id="ws-pick">📁 Chọn folder làm việc</button>`;
+  $('#ws-pick').onclick = async () => {
+    try {
+      const h = await pickWorkspace();
+      showChecked(h);
+    } catch (err) {
+      toast(err.message, 'red', 3200);
+    }
+  };
 }
 
 function updateShipNote() {

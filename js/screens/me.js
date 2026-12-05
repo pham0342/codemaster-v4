@@ -8,11 +8,13 @@ import { $, esc, mini, toast, sfx, scrollTop, confirmDialog, el, setSound, isSou
 import {
   S, save, flush, SKILLS, SKILL_LABELS, masteryScore, weakestSkills, readiness,
   levelFromXp, xpForLevel, exportJson, exportMarkdown, importJson, resetAll,
-  READINESS_WEIGHTS, EVIDENCE,
+  READINESS_WEIGHTS, EVIDENCE, enableSync, pushNow, pullAndApply,
 } from '../core/state.js';
 import { stats, TRACKS, nextLesson } from '../data/curriculum.js';
 import { closeAll } from '../engine/sqlengine.js';
 import { askAgent } from '../engine/agents.js';
+import { supportsWorkspace, getWorkspaceHandle, clearWorkspace, forgetWorkspace } from '../core/workspace.js';
+import { vfsClear } from '../core/vfs.js';
 
 let tab = 'profile';
 
@@ -122,6 +124,14 @@ function renderProfile(nav) {
         Export để chuyển sang máy khác hoặc làm backup.
       </div>
     </div>
+
+    <div class="sec-label">Đồng bộ nhiều máy</div>
+    <div class="card" id="sync-card"></div>
+
+    ${st.pct >= 100 ? `
+    <div class="sec-label">Workspace lab</div>
+    <div class="card" id="ws-cleanup-card"></div>` : ''}
+
     <div class="mb-l"></div>
   `;
 
@@ -175,6 +185,106 @@ function renderProfile(nav) {
     await resetAll();
     toast('Đã reset. App sẽ chạy lại onboarding.', 'gold', 3000);
     setTimeout(() => location.reload(), 800);
+  };
+
+  renderSyncCard();
+  if (st.pct >= 100) renderWsCleanupCard();
+}
+
+/* ---------- Đồng bộ nhiều máy (core/sync.js qua core/state.js) ---------- */
+function renderSyncCard() {
+  const card = $('#sync-card');
+  if (!card) return;
+
+  if (!S.sync.id) {
+    card.innerHTML = `
+      <p class="small mb-s">Chưa bật đồng bộ — tiến độ chỉ nằm trên máy này.</p>
+      <button class="btn btn-s btn-blue" id="sync-enable">🔗 Bật đồng bộ</button>
+    `;
+    $('#sync-enable').onclick = () => { enableSync(); renderSyncCard(); toast('Đã tạo mã đồng bộ', 'g'); };
+    return;
+  }
+
+  const last = S.sync.lastPushedAt ? new Date(S.sync.lastPushedAt).toLocaleString('vi-VN') : 'chưa lần nào';
+  card.innerHTML = `
+    <div class="kv"><span class="k">Mã đồng bộ của bạn</span></div>
+    <textarea class="input mono" id="sync-id-box" rows="2" readonly style="margin-bottom:10px">${esc(S.sync.id)}</textarea>
+    <div class="xsmall dim mb-s">Lần đồng bộ gần nhất: ${esc(last)}</div>
+    <div class="btn-row">
+      <button class="btn btn-s btn-ghost" id="sync-copy">📋 Copy mã</button>
+      <button class="btn btn-s btn-ghost" id="sync-push">⬆ Đồng bộ ngay</button>
+    </div>
+    <div class="sec-label" style="margin-top:14px">Nhập mã từ máy khác</div>
+    <input class="input mono" id="sync-pull-in" placeholder="Dán mã đồng bộ ở đây">
+    <button class="btn btn-s btn-red mt-s" id="sync-pull">⬇ Nhập mã (ghi đè máy này)</button>
+    <div class="xsmall dim mt-s">Mã đồng bộ hoạt động như một chìa khoá — giữ riêng cho bạn, đừng chia sẻ công khai.</div>
+  `;
+
+  $('#sync-copy').onclick = async () => {
+    try { await navigator.clipboard.writeText(S.sync.id); toast('Đã copy mã', 'g'); }
+    catch { toast('Không copy được trong môi trường này — tự chọn và copy tay', 'red'); }
+  };
+
+  $('#sync-push').onclick = async (e) => {
+    e.target.disabled = true;
+    e.target.textContent = 'Đang đồng bộ…';
+    try {
+      await pushNow();
+      toast('Đã đồng bộ lên', 'g');
+    } catch (err) {
+      toast(err.message, 'red', 3200);
+    }
+    renderSyncCard();
+  };
+
+  $('#sync-pull').onclick = async () => {
+    const code = $('#sync-pull-in').value.trim();
+    if (!code) { toast('Dán mã trước đã', 'red'); return; }
+    const ok = await confirmDialog({
+      title: 'Nhập mã đồng bộ?',
+      body: 'Tiến độ hiện tại **trên máy này** sẽ bị thay thế hoàn toàn bằng dữ liệu của mã bạn vừa dán. **Không hoàn tác được.** Chỉ làm điều này nếu bạn chắc mã đúng.',
+      okText: 'Ghi đè máy này',
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      await pullAndApply(code);
+      toast('Đã đồng bộ về. App sẽ tải lại.', 'gold', 2600);
+      setTimeout(() => location.reload(), 900);
+    } catch (err) {
+      toast(err.message, 'red', 3200);
+    }
+  };
+}
+
+/* ---------- Dọn dẹp workspace lab sau khi xong chương trình ---------- */
+function renderWsCleanupCard() {
+  const card = $('#ws-cleanup-card');
+  if (!card) return;
+
+  card.innerHTML = `
+    <p class="small mb-s">Bạn đã hoàn thành chương trình 🎉 — workspace lab (giả lập và/hoặc folder thật trên máy, nếu có) giờ có thể dọn sạch.</p>
+    <button class="btn btn-s btn-red" id="ws-clean">🧹 Dọn sạch workspace</button>
+  `;
+  $('#ws-clean').onclick = async () => {
+    const ok = await confirmDialog({
+      title: 'Xoá sạch workspace lab?',
+      body: 'Workspace giả lập trong app sẽ bị xoá. Nếu có folder thật trên máy, nội dung bên trong cũng bị xoá. **Không hoàn tác được.**',
+      okText: 'Xoá hết',
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      await vfsClear();
+      if (supportsWorkspace()) {
+        const handle = await getWorkspaceHandle().catch(() => null);
+        if (handle) { await clearWorkspace(handle); await forgetWorkspace(); }
+      }
+      toast('Đã dọn sạch workspace', 'g');
+      renderMe({ go() {} }, 'profile');
+    } catch (err) {
+      toast(err.message, 'red', 3200);
+    }
   };
 }
 

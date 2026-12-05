@@ -9,6 +9,7 @@ import { CORE } from './core.js';
 import { TRACKS, TRACK_WEEKS, PHASE_C, TRACK_INTROS } from './tracks.js';
 import { TRACK_BACKEND } from './track-backend.js';
 import { S, isDone, lessonState } from '../core/state.js';
+import { todayStr } from '../core/ui.js';
 
 export { TRACKS, TRACK_WEEKS, PHASE_C };
 
@@ -182,6 +183,42 @@ export function weekStats(week, phase) {
 export function currentWeek() {
   const l = nextLesson();
   return l ? l.week : 32;
+}
+
+/* ---------- Ôn lại hằng ngày (Today screen) ----------
+   Nhóm bài đã hoàn thành theo ngày địa phương, dựa trên completedAt.
+   Dùng để nhắc "hôm qua học gì" / "tuần này học gì" — không khoá gì cả,
+   chỉ là thông tin tham khảo. */
+export function completedByDate() {
+  const map = {};
+  for (const l of LESSONS) {
+    const st = lessonState(l.id);
+    if (st.status !== 'done' || !st.completedAt) continue;
+    const day = todayStr(new Date(st.completedAt));
+    (map[day] ||= []).push({ id: l.id, title: l.title, icon: l.icon, week: l.week });
+  }
+  return map;
+}
+
+/** Tuần này đã học gì — từ thứ 2 tới hôm nay, ngày mới nhất trước. */
+export function lessonsThisWeek() {
+  const today = new Date();
+  const monday = new Date(today);
+  monday.setDate(today.getDate() - ((today.getDay() + 6) % 7));
+  const mondayStr = todayStr(monday);
+  const byDate = completedByDate();
+  return Object.keys(byDate)
+    .filter((d) => d >= mondayStr)
+    .sort()
+    .reverse()
+    .map((date) => ({ date, lessons: byDate[date] }));
+}
+
+/** Bài đã học hôm qua — cho lời nhắc ôn lại ngắn trên Today. */
+export function lessonsYesterday() {
+  const y = new Date();
+  y.setDate(y.getDate() - 1);
+  return completedByDate()[todayStr(y)] || [];
 }
 
 /* ---------- Dữ liệu đã có sẵn, dùng cho Resources (roadmap §12) ----------

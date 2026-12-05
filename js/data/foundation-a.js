@@ -429,6 +429,14 @@ export const FOUNDATION_A = [
         'Mở được terminal tích hợp trong VS Code',
         '`ls`/`dir` nhìn thấy file `main.py`',
       ],
+      /* Kiểm tra tự động folder/file có thật không — bắt buộc phải qua mới ship
+         được (mission.js: lab.verify && !M.verifyOk thì chặn nút "Đã ship").
+         App không với tới được máy thật của người học, nên verify chạy trên
+         workspace giả lập (mọi máy) hoặc folder thật (Chrome/Edge desktop). */
+      verify: [
+        { path: 'hello', type: 'dir', hint: 'Gõ `mkdir hello` (hoặc tạo folder "hello" bằng VS Code)' },
+        { path: 'hello/main.py', type: 'file', hint: 'Gõ `touch hello/main.py` (hoặc tạo file main.py bên trong folder hello)' },
+      ],
     },
     resources: [],
   },

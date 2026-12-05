@@ -8,7 +8,7 @@
 
 import { $, esc, mini, toast, sfx, todayStr, daysBetween } from '../core/ui.js';
 import { S, save, useRescue, levelFromXp, lessonState, readiness } from '../core/state.js';
-import { nextLesson, rescueLesson, stats, currentWeek, PHASES, findLesson } from '../data/curriculum.js';
+import { nextLesson, rescueLesson, stats, currentWeek, PHASES, findLesson, lessonsThisWeek, lessonsYesterday } from '../data/curriculum.js';
 import { MODES } from '../engine/mission.js';
 
 let pickedMode = null;
@@ -21,6 +21,7 @@ export function renderToday(nav) {
   const week = currentWeek();
   const phase = PHASES.find((p) => week >= p.weeks[0] && week <= p.weeks[1]) || PHASES[0];
   const doneToday = S.habits.lastActiveDate === todayStr();
+  const yesterday = lessonsYesterday();
   const lst = lesson ? lessonState(lesson.id) : null;
   const resuming = lst && lst.status === 'started';
   const curProject = currentProject();
@@ -63,6 +64,8 @@ export function renderToday(nav) {
 
       ${doneToday ? `
         <div class="note tip" style="margin-top:12px"><span class="ni">✅</span><div>Hôm nay bạn đã học rồi — streak <strong class="strongtx">${S.habits.streak} ngày</strong> được giữ.</div></div>
+      ` : yesterday.length ? `
+        <div class="note tip" style="margin-top:12px"><span class="ni">🔁</span><div>Hôm qua bạn học: <strong class="strongtx">${yesterday.map((l) => esc(l.title)).join(', ')}</strong> — ôn nhanh nếu rảnh.</div></div>
       ` : ''}
 
       <div class="quiet-links">
@@ -91,6 +94,8 @@ export function renderToday(nav) {
             </div>
             <div class="bar thin mt-s"><i style="width:${st.pct}%"></i></div>
           </div>
+
+          ${weeklyRecapHTML()}
         </div>
       </details>
       <div class="mb-l"></div>
@@ -168,6 +173,26 @@ function currentProject() {
   const ps = Object.values(S.portfolio.projects || {});
   if (!ps.length) return null;
   return ps.sort((a, b) => String(b.shippedAt || '').localeCompare(String(a.shippedAt || '')))[0];
+}
+
+/** "Tuần này đã học gì" — nhóm bài đã xong theo ngày, mới nhất trước. */
+function weeklyRecapHTML() {
+  const week = lessonsThisWeek();
+  if (!week.length) return '';
+  const t = todayStr();
+  const y = todayStr(new Date(Date.now() - 86400000));
+  const dayLabel = (d) => (d === t ? 'Hôm nay' : d === y ? 'Hôm qua' : d.slice(5).split('-').reverse().join('/'));
+  return `
+    <div class="card">
+      <div class="card-title">📅 Tuần này đã học</div>
+      ${week.map(({ date, lessons }) => `
+        <div class="kv" style="align-items:flex-start">
+          <span class="k">${dayLabel(date)}</span>
+          <span class="v">${lessons.map((l) => `${esc(l.icon || '📘')} ${esc(l.title)}`).join('<br>')}</span>
+        </div>
+      `).join('')}
+    </div>
+  `;
 }
 
 /** Dải 7 ngày gần nhất — hiện ngày nào có hoạt động. */

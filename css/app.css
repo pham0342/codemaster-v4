@@ -430,6 +430,8 @@ textarea.input{resize:vertical;min-height:92px;line-height:1.6}
 }
 .m-phase-tabs .pt.on{color:var(--tx);border-color:var(--gold);background:var(--card2)}
 .m-phase-tabs .pt.done{color:var(--g)}
+.m-phase-tabs .pt.back{cursor:pointer}
+.m-phase-tabs .pt.back:active{background:var(--card2)}
 
 .m-body{flex:1;padding:14px 16px 150px;max-width:560px;margin:0 auto;width:100%}
 .m-foot{

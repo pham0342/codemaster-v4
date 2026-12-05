@@ -7,7 +7,7 @@
      • Bất cứ thứ gì khác origin: không can thiệp
    ========================================================================== */
 
-const VERSION = 'cm-v4-004';   // tăng mỗi lần đổi file để trình duyệt lấy bản mới
+const VERSION = 'cm-v4-008';   // tăng mỗi lần đổi file để trình duyệt lấy bản mới
 const SHELL = `shell-${VERSION}`;
 const ASSETS = `assets-${VERSION}`;
 

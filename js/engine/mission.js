@@ -22,12 +22,13 @@ import { createExercise, bindExercise, hintsFor, evidenceKind } from './exercise
 import { checkGrammar } from './grammar.js';
 import { supportsWorkspace, getWorkspaceHandle, pickWorkspace, verifyEntries } from '../core/workspace.js';
 import { vfsLoad, vfsSave, vfsRun, vfsVerifyEntries, vfsTreeLines } from '../core/vfs.js';
+import { dbSet, dbGet } from '../core/db.js';
 
 /* ---------- Chế độ năng lượng (roadmap §4) ---------- */
 export const MODES = {
   5:  { id: 'low',    label: 'Nhẹ',       emoji: '🌙', sub: '5 phút',  phases: ['learn', 'practice'],                    practiceCount: 2, theoryPages: 1 },
   20: { id: 'normal', label: 'Bình thường', emoji: '⚡', sub: '20 phút', phases: ['learn', 'english', 'practice', 'ship'], practiceCount: 5, theoryPages: null },
-  45: { id: 'deep',   label: 'Sâu',       emoji: '🔥', sub: '45 phút', phases: ['learn', 'english', 'practice', 'ship'], practiceCount: 5, theoryPages: null, withLab: true },
+  45: { id: 'deep',   label: 'Sâu',       emoji: '🔥', sub: '45 phút', phases: ['learn', 'english', 'practice', 'ship'], practiceCount: Infinity, theoryPages: null },
 };
 
 const PHASE_LABEL = { learn: 'Learn', english: 'English', practice: 'Practice', ship: 'Ship' };
@@ -106,6 +107,9 @@ export function openMission(lessonId, opts = {}) {
     checklist: {},
     evidence: '',
     shipped: false,
+    // Chưa có lab.verify → không có gì để xác minh, coi như đã qua (bất biến §5.1:
+    // không chặn thêm ở những bài không thể kiểm tra tự động được).
+    verifyOk: !lesson.lab?.verify,
 
     xpEarned: 0,
     startedAt: Date.now(),
@@ -153,7 +157,7 @@ function renderMission() {
         <div class="xsmall dim" style="white-space:nowrap">${M.mode.emoji} ${M.mode.sub}</div>
       </div>
       <div class="m-phase-tabs">
-        ${M.phases.map((p, i) => `<div class="pt ${i === M.phaseIdx ? 'on' : i < M.phaseIdx ? 'done' : ''}">${PHASE_LABEL[p]}</div>`).join('')}
+        ${M.phases.map((p, i) => `<div class="pt ${i === M.phaseIdx ? 'on' : i < M.phaseIdx ? 'done' : ''} ${i <= M.phaseIdx && i !== M.phaseIdx ? 'back' : ''}" data-ptab="${i}">${PHASE_LABEL[p]}</div>`).join('')}
       </div>
       <div class="m-body" id="m-body"></div>
       <div class="m-foot"><div class="m-foot-inner" id="m-foot"></div></div>
@@ -169,6 +173,13 @@ function renderMission() {
     });
     if (ok) closeMission(true);
   };
+
+  stage.querySelectorAll('[data-ptab]').forEach((t) => {
+    const i = Number(t.dataset.ptab);
+    if (i <= M.phaseIdx && i !== M.phaseIdx) {
+      t.onclick = () => { M.phaseIdx = i; M.feedback = null; renderMission(); scrollTop(); };
+    }
+  });
 
   if (M.eased && M.phaseIdx === 0 && phase === 'learn') {
     toast('Bạn nghỉ vài ngày — hôm nay nhẹ hơn để quay lại dễ dàng 🌱', 'gold', 3400);
@@ -233,7 +244,8 @@ function renderLearn() {
 
   if (last) {
     const res = [...(lesson.resources || []), ...resourcesForWeek(lesson.week).map((r) => ({ title: r.file, note: r.topic }))];
-    const uniq = res.filter((r, i, a) => a.findIndex((x) => x.title === r.title) === i).slice(0, 2);
+    const cap = M.mode.id === 'deep' ? res.length : 2;
+    const uniq = res.filter((r, i, a) => a.findIndex((x) => x.title === r.title) === i).slice(0, cap);
     if (uniq.length) {
       html += `
         <div class="card flat">
@@ -312,6 +324,17 @@ function bindMathCheck() {
    ========================================================================== */
 function renderEnglish() {
   const e = M.lesson.english;
+  const skill = e.skill || 'writing';
+  // Bốn dạng tương ứng bốn kỹ năng IELTS (§ đề xuất của Ken): writing là mặc định
+  // cho bài cũ (giữ nguyên hành vi), ba dạng còn lại là nhánh mới, cùng chia sẻ
+  // M.englishDone/M.englishText để finishMission() không phải biết về skill.
+  if (skill === 'reading') return renderEnglishReading(e);
+  if (skill === 'listening') return renderEnglishListening(e);
+  if (skill === 'speaking') return renderEnglishSpeaking(e);
+  return renderEnglishWriting(e);
+}
+
+function renderEnglishWriting(e) {
   const speakable = canSpeak();
 
   body().innerHTML = `
@@ -403,12 +426,9 @@ function renderEnglish() {
     try {
       const issues = await checkGrammar(text);
       box.innerHTML = issues.length
-        ? `<div class="note warn" style="margin-top:10px"><span class="ni">✍️</span><div>
-            ${issues.map((it) => `<div class="mb-s">“${esc(it.original)}” — ${esc(it.message)}${
-              it.suggestions.length ? ` → gợi ý: <em>${it.suggestions.map(esc).join(', ')}</em>` : ''
-            }</div>`).join('')}
-          </div></div>`
+        ? issues.map((it, i) => grammarQuizHtml(it, i)).join('')
         : `<div class="note tip" style="margin-top:10px"><span class="ni">✅</span><div>Không thấy lỗi ngữ pháp/chính tả rõ ràng.</div></div>`;
+      bindGrammarQuizzes(issues);
     } catch {
       box.innerHTML = `<div class="note plain" style="margin-top:10px"><span class="ni">⚠️</span><div>Không kiểm tra được lúc này (có thể do mạng) — không sao, bạn vẫn tiếp tục bình thường.</div></div>`;
     } finally {
@@ -428,7 +448,229 @@ function renderEnglish() {
   };
 }
 
+/* ---------- Reading: đọc yêu cầu bằng tiếng Anh, chọn đáp án đúng để dùng tiếp ----------
+   Đáp án không chặn tiếp tục nếu sai (bất biến §5.1) — chỉ hiện giải thích rồi
+   vẫn cho qua, giống cách Practice xử lý trả lời sai. */
+function renderEnglishReading(e) {
+  const r = e.reading;
+  body().innerHTML = `
+    <div class="learn-h">
+      <div class="lh-icon">📖</div>
+      <div><div class="lh-t">Reading</div><div class="lh-s">Đọc yêu cầu bằng tiếng Anh — hiểu đúng mới làm đúng</div></div>
+    </div>
+    <div class="card"><p class="small">${mini(r.passage)}</p></div>
+    <div class="sec-label">Câu hỏi</div>
+    <div class="card">
+      <p class="small mb-s">${mini(r.question)}</p>
+      <div class="btn-row" id="rd-opts" style="flex-direction:column;gap:8px">
+        ${r.options.map((opt, i) => `<button class="btn btn-ghost btn-full" data-ro="${i}" style="text-align:left">${esc(opt)}</button>`).join('')}
+      </div>
+      <div id="rd-fb"></div>
+    </div>
+  `;
+  foot().innerHTML = `<button class="btn btn-g btn-full" id="en-next" disabled>Tiếp tục →</button>`;
+  const nextBtn = $('#en-next');
+  M.englishText = M.englishText || '';
+  $$safe('[data-ro]').forEach((b) => {
+    b.onclick = () => {
+      const i = Number(b.dataset.ro);
+      const ok = i === r.answerIndex;
+      M.englishText = r.options[i];
+      $$safe('[data-ro]').forEach((x) => { x.disabled = true; if (Number(x.dataset.ro) === r.answerIndex) x.classList.add('ok'); });
+      if (!ok) b.classList.add('no');
+      $('#rd-fb').innerHTML = `<div class="note ${ok ? 'tip' : 'warn'}" style="margin-top:10px"><span class="ni">${ok ? '✅' : '💡'}</span><div>${mini(r.explain || '')}</div></div>`;
+      sfx[ok ? 'ok' : 'no']();
+      nextBtn.disabled = false;
+    };
+  });
+  nextBtn.onclick = () => {
+    M.englishDone = true;
+    M.xpEarned += addXp('english').amount;
+    addEvidence('english', 'explain', 1);
+    sfx.ok();
+    nextPhase();
+  };
+}
+
+/* ---------- Listening: nghe TTS, điền lại cái vừa nghe ----------
+   Không có mic, chỉ cần loa — dùng speak() đã có sẵn, không thêm hạ tầng mới. */
+function renderEnglishListening(e) {
+  const l = e.listening;
+  const speakable = canSpeak();
+  body().innerHTML = `
+    <div class="learn-h">
+      <div class="lh-icon">🎧</div>
+      <div><div class="lh-t">Listening</div><div class="lh-s">Nghe rồi điền lại — đúng số/chữ mới dùng được tiếp</div></div>
+    </div>
+    ${l.lead ? `<div class="note plain"><span class="ni">📎</span><div>${mini(l.lead)}</div></div>` : ''}
+    <div class="card">
+      <p class="small mb-s">${mini(l.question)}</p>
+      ${speakable
+        ? `<button class="btn btn-s btn-ghost mb-s" id="ls-play">🔊 Nghe lại</button>`
+        : `<div class="note warn"><span class="ni">⚠️</span><div>Trình duyệt này không đọc được — đọc câu sau bằng mắt: “${esc(l.audioText)}”</div></div>`}
+      <input class="input" id="ls-answer" placeholder="Điền lại cái bạn nghe được…" value="${esc(M.englishText)}">
+      <div id="ls-fb"></div>
+    </div>
+  `;
+  foot().innerHTML = `<button class="btn btn-g btn-full" id="en-next" disabled>Tiếp tục →</button>`;
+  const playBtn = $('#ls-play');
+  if (playBtn) playBtn.onclick = () => { speak(l.audioText); M.englishSpoken = true; };
+  const input = $('#ls-answer');
+  const nextBtn = $('#en-next');
+  const check = () => {
+    M.englishText = input.value;
+    const ok = input.value.trim().toLowerCase() === String(l.blankAnswer).toLowerCase();
+    $('#ls-fb').innerHTML = input.value.trim()
+      ? `<div class="note ${ok ? 'tip' : 'warn'}" style="margin-top:10px"><span class="ni">${ok ? '✅' : '💡'}</span><div>${ok ? 'Đúng rồi.' : mini(l.explain || `Nghe lại kỹ hơn — đáp án: "${l.blankAnswer}"`)}</div></div>`
+      : '';
+    nextBtn.disabled = !input.value.trim();
+  };
+  input.oninput = check;
+  check();
+  nextBtn.onclick = () => {
+    M.englishDone = true;
+    M.xpEarned += addXp('english').amount;
+    addEvidence('english', 'explain', 1);
+    sfx.ok();
+    nextPhase();
+  };
+}
+
+/* ---------- Speaking: ghi âm 45–60s, nghe lại, có thể thu lại ----------
+   MediaRecorder — hạ tầng mới, chưa dùng ở đâu khác trong app. Không có mic/
+   quyền bị từ chối → rơi về hành vi cũ (không chặn gì, đúng bất biến §5.1),
+   giống cách workspace.js rơi về vfs.js khi không có File System Access API.
+   Lưu Blob vào IndexedDB store 'files' (giống cách vfs.js lưu cây file ảo). */
+function renderEnglishSpeaking(e) {
+  const s = e.speaking;
+  const supportsRec = typeof window !== 'undefined' && 'MediaRecorder' in window && navigator.mediaDevices;
+  const recKey = `speaking-${M.lesson.id}`;
+
+  body().innerHTML = `
+    <div class="learn-h">
+      <div class="lh-icon">🎙️</div>
+      <div><div class="lh-t">Speaking</div><div class="lh-s">Ghi âm ${s.minSeconds || 45}–${(s.minSeconds || 45) + 15} giây, nghe lại, thu lại nếu muốn</div></div>
+    </div>
+    <div class="card">
+      <p class="small mb-s">${mini(s.prompt)}</p>
+      ${supportsRec ? `
+        <div class="btn-row" style="gap:8px">
+          <button class="btn btn-s" id="sp-rec">🔴 Ghi âm</button>
+          <button class="btn btn-s btn-ghost" id="sp-play" disabled>▶️ Nghe lại</button>
+        </div>
+        <div class="xsmall dim mt-s" id="sp-status">Chưa ghi âm</div>
+      ` : `
+        <div class="note warn"><span class="ni">⚠️</span><div>Trình duyệt/thiết bị này không ghi âm được — tự nói to câu trả lời rồi bấm Tiếp tục, không bị chặn.</div></div>
+      `}
+    </div>
+  `;
+  foot().innerHTML = `<button class="btn btn-g btn-full" id="en-next" ${supportsRec ? 'disabled' : ''}>Tiếp tục →</button>`;
+  const nextBtn = $('#en-next');
+
+  if (supportsRec) {
+    let mediaRecorder = null;
+    let chunks = [];
+    let recording = false;
+    let audioUrl = null;
+    const recBtn = $('#sp-rec');
+    const playBtn = $('#sp-play');
+    const status = $('#sp-status');
+
+    recBtn.onclick = async () => {
+      if (recording) { mediaRecorder.stop(); return; }
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        chunks = [];
+        mediaRecorder = new MediaRecorder(stream);
+        mediaRecorder.ondataavailable = (ev) => { if (ev.data.size) chunks.push(ev.data); };
+        mediaRecorder.onstop = async () => {
+          stream.getTracks().forEach((t) => t.stop());
+          const blob = new Blob(chunks, { type: 'audio/webm' });
+          await dbSet('files', recKey, blob);
+          if (!$('#sp-rec')) return; // người học đã rời màn hình
+          audioUrl = URL.createObjectURL(blob);
+          playBtn.disabled = false;
+          recBtn.textContent = '🔴 Thu lại';
+          status.textContent = 'Đã ghi âm — nghe lại hoặc thu lại nếu chưa ổn';
+          M.englishText = recKey;
+          nextBtn.disabled = false;
+          recording = false;
+        };
+        mediaRecorder.start();
+        recording = true;
+        recBtn.textContent = '⏹️ Dừng';
+        status.textContent = 'Đang ghi âm…';
+      } catch {
+        toast('Không xin được quyền micro — vẫn có thể tiếp tục bình thường', 'red', 3200);
+      }
+    };
+    playBtn.onclick = () => { if (audioUrl) new Audio(audioUrl).play().catch(() => {}); };
+  }
+
+  nextBtn.onclick = () => {
+    M.englishDone = true;
+    M.xpEarned += addXp('english').amount;
+    addEvidence('english', 'explain', 1);
+    sfx.ok();
+    nextPhase();
+  };
+}
+
 const $$safe = (sel) => Array.from(document.querySelectorAll(sel));
+
+/* ---------- Câu hỏi trắc nghiệm kiểu IELTS cho mỗi lỗi ngữ pháp/chính tả ----------
+   Thay vì chỉ hiện gợi ý, đưa ra một "case" cụ thể: câu của chính người học, chỗ
+   sai bị che, và các lựa chọn để chọn đáp án đúng — rồi mới giải thích vì sao. */
+function grammarQuizHtml(it, i) {
+  if (!it.suggestions.length) {
+    return `<div class="note warn" style="margin-top:10px"><span class="ni">✍️</span><div>“${esc(it.original)}” — ${esc(it.message)}</div></div>`;
+  }
+  const correct = it.suggestions[0];
+  const options = [correct, it.original, ...it.suggestions.slice(1)]
+    .filter((v, idx, a) => a.indexOf(v) === idx) // bỏ trùng
+    .slice(0, 4)
+    .sort(() => Math.random() - 0.5);
+  const blank = '_____';
+  return `
+    <div class="note plain quiz-grammar" style="margin-top:10px" data-qi="${i}" data-correct="${esc(correct)}">
+      <span class="ni">📝</span>
+      <div style="flex:1">
+        <div class="small mb-s">${it.sentenceBefore ? esc(it.sentenceBefore) + ' ' : ''}<strong class="strongtx">${blank}</strong>${it.sentenceAfter ? ' ' + esc(it.sentenceAfter) : ''}</div>
+        <div class="xsmall dim mb-s">Chọn từ đúng để điền vào chỗ trống:</div>
+        <div class="fill-opts" data-qopts="${i}">
+          ${options.map((o) => `<button data-opt="${esc(o)}">${esc(o)}</button>`).join('')}
+        </div>
+        <div class="xsmall mt-s" data-qfb="${i}"></div>
+      </div>
+    </div>`;
+}
+
+function bindGrammarQuizzes(issues) {
+  issues.forEach((it, i) => {
+    if (!it.suggestions.length) return;
+    const wrap = $(`[data-qopts="${i}"]`);
+    if (!wrap) return;
+    wrap.querySelectorAll('[data-opt]').forEach((b) => {
+      b.onclick = () => {
+        if (wrap.dataset.answered) return;
+        wrap.dataset.answered = '1';
+        const chosen = b.dataset.opt;
+        const correct = it.suggestions[0];
+        const ok = chosen === correct;
+        wrap.querySelectorAll('[data-opt]').forEach((x) => {
+          x.disabled = true;
+          if (x.dataset.opt === correct) x.classList.add('ok');
+          else if (x === b) x.classList.add('no');
+        });
+        const fb = $(`[data-qfb="${i}"]`);
+        if (fb) {
+          fb.innerHTML = `<div class="note ${ok ? 'tip' : 'warn'}" style="margin-top:6px"><span class="ni">${ok ? '✅' : '💡'}</span><div>${ok ? 'Đúng rồi — ' : `Đáp án đúng là "${esc(correct)}" — `}${esc(it.message)}</div></div>`;
+        }
+        ok ? sfx.ok() : sfx.no();
+      };
+    });
+  });
+}
 
 /* ==========================================================================
    3. PRACTICE — thang bài tập, xử lý sai thích ứng
@@ -699,6 +941,10 @@ function renderShip() {
       toast(`Còn ${items2.length - checked} mục chưa tick — tick hết rồi hãy ship`, 'red', 2600);
       return;
     }
+    if (lab.verify && !M.verifyOk) {
+      toast('Chưa thấy đủ file/folder cần có — xem phần "Kiểm tra tự động" ở trên, làm đúng rồi quay lại', 'red', 3600);
+      return;
+    }
     M.shipped = true;
     finishMission({ shipped: true });
   };
@@ -717,11 +963,26 @@ async function initVirtualWorkspacePanel(verify) {
 
   let map = await vfsLoad();
 
+  const CHEATSHEET = [
+    ['mkdir <tên>', 'tạo folder mới'],
+    ['touch <path>', 'tạo file rỗng (folder cha phải có trước)'],
+    ['echo "chữ" > path', 'ghi đè nội dung vào file'],
+    ['echo "chữ" >> path', 'nối thêm nội dung vào file'],
+    ['cat <path>', 'xem nội dung file'],
+    ['ls [path]', 'xem có gì bên trong'],
+    ['rm <path>', 'xoá file/folder'],
+  ];
+
   const renderAll = (output) => {
     const rows = vfsVerifyEntries(map, verify);
-    status.textContent = 'Workspace giả lập trong app — chạy lệnh terminal tối giản dưới đây, kết quả kiểm tra tự động theo lệnh bạn chạy.';
-    result.innerHTML = rows.map((r) => `
+    setVerifyOk(rows);
+    status.innerHTML = 'Workspace giả lập trong app — gõ lệnh terminal tối giản bên dưới để làm nhiệm vụ. '
+      + '<strong class="strongtx">Lệnh dùng được:</strong> '
+      + CHEATSHEET.map((c) => `<code class="inline">${esc(c[0])}</code>`).join(' · ');
+    result.innerHTML = `<div class="xsmall dim" style="margin:6px 0">${CHEATSHEET.map((c) => `<div><code class="inline">${esc(c[0])}</code> — ${esc(c[1])}</div>`).join('')}</div>`
+      + rows.map((r) => `
       <div class="kv"><span class="k">${r.ok ? '✅' : '❌'} ${esc(r.path)}</span><span class="v" style="color:${r.ok ? 'var(--g)' : 'var(--red)'}">${esc(r.message)}</span></div>
+      ${!r.ok && r.hint ? `<div class="xsmall dim" style="margin:-4px 0 6px">💡 ${esc(r.hint)}</div>` : ''}
     `).join('')
       + `<pre class="mono xsmall" id="vfs-tree" style="margin-top:8px;white-space:pre-wrap">${esc(vfsTreeLines(map).join('\n'))}</pre>`
       + (output !== undefined ? `<div class="xsmall mono mt-s" id="vfs-out">${esc(output)}</div>` : '<div class="xsmall mono mt-s" id="vfs-out"></div>');
@@ -773,8 +1034,10 @@ async function initWorkspacePanel(verify) {
   }
 
   const renderResults = (rows) => {
+    setVerifyOk(rows);
     result.innerHTML = rows.map((r) => `
       <div class="kv"><span class="k">${r.ok ? '✅' : '❌'} ${esc(r.path)}</span><span class="v" style="color:${r.ok ? 'var(--g)' : 'var(--red)'}">${esc(r.message)}</span></div>
+      ${!r.ok && r.hint ? `<div class="xsmall dim" style="margin:-4px 0 6px">💡 ${esc(r.hint)}</div>` : ''}
     `).join('');
   };
 
@@ -808,15 +1071,24 @@ async function initWorkspacePanel(verify) {
   };
 }
 
+/** Ghi lại kết quả kiểm tra tự động gần nhất (ảo hoặc thật) và cập nhật nút Ship.
+ *  Đây là nơi duy nhất set M.verifyOk — gọi lại mỗi lần verify chạy xong. */
+function setVerifyOk(rows) {
+  M.verifyOk = rows.every((r) => r.ok);
+  updateShipNote();
+}
+
 function updateShipNote() {
-  const items = M.lesson.lab.checklist || [];
+  const lab = M.lesson.lab;
+  const items = lab.checklist || [];
   const checked = items.filter((_, i) => M.checklist[i]).length;
   const hasEv = !!M.evidence.trim();
   const n = $('#ship-note');
   if (!n) return;
-  n.textContent = checked === items.length && hasEv
+  const verifyPart = lab.verify ? ` · kiểm tra tự động ${M.verifyOk ? 'đã qua' : 'chưa qua'}` : '';
+  n.textContent = checked === items.length && hasEv && M.verifyOk
     ? 'Đủ điều kiện ship — +20 XP lab, +30 XP ship'
-    : `${checked}/${items.length} mục · bằng chứng ${hasEv ? 'đã có' : 'chưa có'}`;
+    : `${checked}/${items.length} mục · bằng chứng ${hasEv ? 'đã có' : 'chưa có'}${verifyPart}`;
 }
 
 /* ==========================================================================

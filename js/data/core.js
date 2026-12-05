@@ -977,6 +977,279 @@ export const CORE = [
     ],
   },
 
+  /* ===================== BẢN THỬ: english.skill — 4 dạng, mỗi lesson 1 dạng =====================
+     Dùng chung database beginner_store cho cả bốn, để câu hỏi tiếng Anh gắn liền
+     với chính SQL đang học, không tách thành môn riêng (bất biến §1). */
+  {
+    id: 'core-w12-l3',
+    week: 12,
+    icon: '📖',
+    title: 'READING — đọc yêu cầu tiếng Anh cho đúng, trước khi viết query',
+    duration: 15,
+    prerequisites: ['core-w12-l2'],
+    skills: ['sql', 'english'],
+    outcomes: ['Phân biệt "under" và "at most" trong yêu cầu tiếng Anh', 'Chọn đúng operator SQL theo yêu cầu'],
+    theory: [
+      {
+        h: '"Under $15" không giống "$15 or less"',
+        text:
+          'Yêu cầu thật ở công việc luôn viết bằng tiếng Anh. Đọc sai một chữ là viết sai cả câu query — dù SQL không báo lỗi gì.',
+        code: "-- \"products under $15\"\nWHERE price < 15\n\n-- \"products at $15 or less\"\nWHERE price <= 15",
+        codeLabel: '< so với <=',
+        note: { kind: 'warn', text: '"Under", "less than", "below" → `<`. "At most", "up to", "or less" → `<=`.' },
+      },
+    ],
+    english: {
+      skill: 'reading',
+      vocabulary: [
+        { term: 'under', meaning: 'dưới (không tính mốc)', example: 'Products under $15 are cheap.' },
+        { term: 'at most', meaning: 'nhiều nhất là (tính cả mốc)', example: 'Spend at most $50.' },
+        { term: 'requirement', meaning: 'yêu cầu', example: 'Read the requirement carefully.' },
+        { term: 'inclusive', meaning: 'bao gồm cả mốc', example: '"At most" is inclusive.' },
+        { term: 'strictly', meaning: 'nghiêm ngặt, không tính mốc', example: '"Under" means strictly less than.' },
+      ],
+      sentence: {
+        en: 'The manager asked for every accessory priced under $15, not including fifteen itself.',
+        vi: 'Quản lý yêu cầu mọi accessory giá dưới $15, không tính luôn $15.',
+      },
+      reading: {
+        passage:
+          'Yêu cầu từ quản lý cửa hàng (tiếng Anh, nguyên văn):\n\n' +
+          '*"Show me every accessory priced **under $15**. I don\'t want to see the $15 ones — just the cheaper options."*',
+        question: 'Dòng `Shaker Bottle` giá đúng $12.00 và `Water Jug 2L` giá đúng $15.00. Operator nào đúng với yêu cầu trên?',
+        options: ['price < 15', 'price <= 15', 'price = 15', 'price > 15'],
+        answerIndex: 0,
+        explain: '"Under $15" là nghiêm ngặt nhỏ hơn — không tính $15. Nên `Water Jug 2L` ($15.00) KHÔNG được xuất hiện trong kết quả.',
+      },
+    },
+    math: null,
+    exercises: [
+      {
+        type: 'mc',
+        skill: 'sql',
+        prompt: 'Viết lại: "accessories that cost $15 or less" thành SQL.',
+        options: ['WHERE category = \'accessory\' AND price <= 15', 'WHERE category = \'accessory\' AND price < 15', 'WHERE price <= 15', 'WHERE category = \'accessory\' OR price <= 15'],
+        answer: 0,
+        explain: '"Or less" bao gồm cả mốc 15, nên dùng `<=`. Vẫn cần lọc đúng category.',
+        hint: ['"Or less" có tính luôn con số đó không?'],
+      },
+    ],
+    lab: {
+      task: 'Trong SQL Lab với `beginner_store`: viết query trả về mọi accessory giá dưới $15 (không tính $15), sắp theo giá tăng dần.',
+      why: 'Đọc đúng yêu cầu tiếng Anh trước khi viết SQL là kỹ năng dùng mỗi ngày khi làm với product owner/khách hàng nói tiếng Anh.',
+      runner: 'sql',
+      database: 'beginner_store',
+      evidenceType: 'text',
+      evidencePrompt: 'Dán query của bạn',
+      checklist: [
+        'Dùng `<` chứ không phải `<=`',
+        'Có lọc category = \'accessory\'',
+        'Kết quả không có Water Jug 2L ($15.00)',
+      ],
+    },
+    resources: [],
+  },
+
+  {
+    id: 'core-w12-l4',
+    week: 12,
+    icon: '🎧',
+    title: 'LISTENING — nghe số đúng trước khi gõ vào WHERE',
+    duration: 12,
+    prerequisites: ['core-w12-l3'],
+    skills: ['sql', 'english'],
+    outcomes: ['Phân biệt phát âm "fifty" và "fifteen"', 'Không gõ sai số vào query vì nghe nhầm'],
+    theory: [
+      {
+        h: '"Fifty" và "fifteen" — một âm /n/ làm sai cả báo cáo',
+        text:
+          'Đồng nghiệp đọc số qua voice call, không gõ ra. Nghe nhầm "fifty" ($50) thành "fifteen" ($15) là bug không SQL nào bắt được.',
+        note: { kind: 'tip', text: 'Trọng âm khác nhau: FIF-ty (nhấn đầu) so với fif-TEEN (nhấn cuối, có âm /n/ rõ).' },
+      },
+    ],
+    english: {
+      skill: 'listening',
+      vocabulary: [
+        { term: 'fifty', meaning: 'năm mươi (50)', example: 'The budget is fifty dollars.' },
+        { term: 'fifteen', meaning: 'mười lăm (15)', example: 'Only fifteen dollars left.' },
+        { term: 'threshold', meaning: 'ngưỡng, mốc', example: 'Fifty is the threshold for free shipping.' },
+        { term: 'correction', meaning: 'sửa lại', example: 'Sorry, let me make a correction.' },
+        { term: 'confirm', meaning: 'xác nhận', example: 'Can you confirm that number?' },
+      ],
+      sentence: {
+        en: 'Wait, I said fifty, not fifteen — please update the price filter.',
+        vi: 'Khoan, tôi nói năm mươi, không phải mười lăm — sửa lại filter giá đi.',
+      },
+      listening: {
+        lead: 'Đồng nghiệp nói qua voice call, rồi sửa lại ngay sau đó:',
+        audioText: 'Wait, I said fifty, not fifteen.',
+        question: 'Nghe câu sửa lại — điền đúng con số (chỉ số) mà đồng nghiệp MUỐN DÙNG.',
+        blankAnswer: '50',
+        explain: 'Người nói tự sửa: "I said fifty, not fifteen" — nghĩa là con số đúng là 50, không phải 15.',
+      },
+    },
+    math: null,
+    exercises: [
+      {
+        type: 'mc',
+        skill: 'sql',
+        prompt: 'Sau khi nghe đúng, câu WHERE nào đúng?',
+        options: ['WHERE price > 50', 'WHERE price > 15', 'WHERE price = 15', 'WHERE price < 50'],
+        answer: 0,
+        explain: 'Con số đúng là 50 (fifty), không phải 15 (fifteen).',
+        hint: ['Nghe lại câu sửa lại ở trên nếu chưa chắc.'],
+      },
+    ],
+    lab: {
+      task: 'Trong SQL Lab với `beginner_store`: viết query trả về mọi sản phẩm giá trên $50.',
+      why: 'Số liệu sai vì nghe nhầm là lỗi thật, hay gặp khi làm việc với đồng nghiệp nói tiếng Anh qua call.',
+      runner: 'sql',
+      database: 'beginner_store',
+      evidenceType: 'text',
+      evidencePrompt: 'Dán query của bạn',
+      checklist: [
+        'Dùng đúng mốc $50, không phải $15',
+        'Kết quả chỉ có Whey Protein 1kg (65.00)',
+      ],
+    },
+    resources: [],
+  },
+
+  {
+    id: 'core-w12-l5',
+    week: 12,
+    icon: '🎙️',
+    title: 'SPEAKING — giải thích bằng miệng vì sao một dòng xuất hiện trong kết quả',
+    duration: 15,
+    prerequisites: ['core-w12-l4'],
+    skills: ['sql', 'english'],
+    outcomes: ['Nói được 45–60 giây giải thích logic WHERE bằng tiếng Anh', 'Luyện phản xạ trả lời miệng trong buổi review/standup'],
+    theory: [
+      {
+        h: 'Review code không chỉ đọc, mà còn phải NÓI',
+        text:
+          'Trong standup hay code review, bạn thường phải giải thích miệng — không có thời gian gõ văn bản hoàn chỉnh. Luyện nói ngắn, đúng trọng tâm quan trọng hơn nói hay.',
+        note: { kind: 'info', text: 'Cấu trúc gợi ý: "This row is included because... / This one is excluded because..."' },
+      },
+    ],
+    english: {
+      skill: 'speaking',
+      vocabulary: [
+        { term: 'included', meaning: 'được bao gồm', example: 'This row is included in the result.' },
+        { term: 'excluded', meaning: 'bị loại ra', example: 'That row is excluded by the filter.' },
+        { term: 'condition', meaning: 'điều kiện', example: 'The WHERE condition is price > 15.' },
+        { term: 'because', meaning: 'bởi vì', example: 'It matches because its price is higher.' },
+        { term: 'edge case', meaning: 'trường hợp biên', example: 'Fifteen dollars exactly is an edge case.' },
+      ],
+      sentence: {
+        en: 'This row is included because its price of fifteen dollars satisfies the condition price greater than or equal to fifteen.',
+        vi: 'Dòng này được bao gồm vì giá mười lăm đô thoả điều kiện giá lớn hơn hoặc bằng mười lăm.',
+      },
+      speaking: {
+        prompt:
+          'Giả sử query là `WHERE price >= 15`. Sản phẩm `Water Jug 2L` giá đúng $15.00 có xuất hiện trong kết quả. ' +
+          'Nói 45–60 giây bằng tiếng Anh: giải thích VÌ SAO dòng này được bao gồm (included), dùng từ "condition" và "edge case".',
+        minSeconds: 45,
+      },
+    },
+    math: null,
+    exercises: [
+      {
+        type: 'mc',
+        skill: 'sql',
+        prompt: '`WHERE price >= 15` — sản phẩm giá đúng $15.00 có xuất hiện không?',
+        options: ['Có, vì >= bao gồm cả mốc 15', 'Không, vì >= loại mốc 15', 'Chỉ khi category là accessory', 'Không đủ thông tin'],
+        answer: 0,
+        explain: '`>=` (greater than or equal) bao gồm cả giá trị bằng đúng mốc.',
+        hint: ['Dấu = trong >= có nghĩa gì?'],
+      },
+    ],
+    lab: {
+      task: 'Trong SQL Lab với `beginner_store`: viết query `WHERE price >= 15`, xem Water Jug 2L có trong kết quả không, rồi ghi lại (text) câu giải thích tiếng Anh bạn vừa nói.',
+      why: 'Giải thích được logic WHERE bằng cả nói và viết là bằng chứng "explain" thật, không chỉ chạy được là xong.',
+      runner: 'sql',
+      database: 'beginner_store',
+      evidenceType: 'text',
+      evidencePrompt: 'Dán query và 1-2 câu tiếng Anh giải thích edge case $15.00',
+      checklist: [
+        'Query dùng `>=`, không phải `>`',
+        'Giải thích có nhắc tới Water Jug 2L ($15.00) là edge case',
+      ],
+    },
+    resources: [],
+  },
+
+  {
+    id: 'core-w12-l6',
+    week: 12,
+    icon: '✍️',
+    title: 'WRITING — so sánh hai bảng kết quả kiểu IELTS Writing Task 1',
+    duration: 18,
+    prerequisites: ['core-w12-l5'],
+    skills: ['sql', 'english'],
+    outcomes: ['Viết đoạn so sánh hai kết quả SQL bằng tiếng Anh', 'Dùng từ so sánh (more than, fewer, the same as) đúng ngữ cảnh'],
+    theory: [
+      {
+        h: 'Một báo cáo không chỉ là bảng số — còn là đoạn văn giải thích nó',
+        text:
+          'IELTS Writing Task 1 luyện đúng kỹ năng dùng trong công việc: nhìn hai bộ số, viết đoạn văn so sánh rõ ràng, không chỉ liệt kê số.',
+        code: 'Category "supplement" has more products (5) than category "accessory" (5)... \n-- so sánh rõ hơn: dùng số liệu thật từ query của bạn',
+        codeLabel: 'Khung câu so sánh',
+        note: { kind: 'tip', text: 'Cụm hay dùng: "X has more/fewer ... than Y", "X and Y have the same number of ...", "the gap between X and Y is...".' },
+      },
+    ],
+    english: {
+      skill: 'writing',
+      vocabulary: [
+        { term: 'compare', meaning: 'so sánh', example: 'Compare the two result sets.' },
+        { term: 'significantly', meaning: 'đáng kể', example: 'Revenue is significantly higher.' },
+        { term: 'the same as', meaning: 'bằng với', example: 'The count is the same as last week.' },
+        { term: 'gap', meaning: 'khoảng cách, chênh lệch', example: 'The gap between the two totals is $20.' },
+        { term: 'overall', meaning: 'nhìn chung', example: 'Overall, supplements sell better.' },
+      ],
+      sentence: {
+        en: 'Overall, the supplement category generated significantly more revenue than the accessory category.',
+        vi: 'Nhìn chung, category supplement tạo ra doanh thu đáng kể hơn category accessory.',
+      },
+      workplaceTask:
+        'Chạy hai query: doanh thu theo category, và số sản phẩm theo category (từ bài core-w12-l2). Viết 1 đoạn (3-4 câu) tiếng Anh so sánh hai bảng kết quả — dùng ít nhất 2 từ trong danh sách trên.',
+      taskHint:
+        'Mẫu: "Overall, the supplement category has fewer products than accessory, but it generates significantly more revenue. The gap suggests supplements are priced higher on average."',
+      minWords: 30,
+    },
+    math: null,
+    exercises: [
+      {
+        type: 'mc',
+        skill: 'sql',
+        prompt: 'Query nào cho ra doanh thu theo category để so sánh?',
+        options: [
+          'SELECT category, SUM(unit_price*quantity) FROM order_item JOIN product ON product_id=product.id GROUP BY category',
+          'SELECT category FROM product',
+          'SELECT SUM(price) FROM product',
+          'SELECT * FROM order_item',
+        ],
+        answer: 0,
+        explain: 'Cần JOIN order_item với product để lấy category, rồi GROUP BY category và SUM doanh thu thực tế (unit_price × quantity).',
+        hint: ['Doanh thu nằm ở order_item, category nằm ở product — cần JOIN.'],
+      },
+    ],
+    lab: {
+      task: 'Trong SQL Lab với `beginner_store`: chạy hai query (doanh thu theo category, số sản phẩm theo category), rồi viết đoạn văn tiếng Anh so sánh.',
+      why: 'Đây đúng là việc một báo cáo thật yêu cầu: không chỉ query đúng, mà phải viết được nhận xét bằng tiếng Anh.',
+      runner: 'sql',
+      database: 'beginner_store',
+      evidenceType: 'text',
+      evidencePrompt: 'Dán 2 query và đoạn văn so sánh',
+      checklist: [
+        'Cả hai query chạy đúng',
+        'Đoạn văn có ít nhất 2 từ so sánh từ danh sách vocabulary',
+        'Đoạn văn nhắc tới số liệu thật từ kết quả',
+      ],
+    },
+    resources: [],
+  },
+
   /* ===================== TUẦN 13 — HTTP, REST, JSON, API ===================== */
   {
     id: 'core-w13-l1',

@@ -29,17 +29,20 @@ Spec gốc: `CodeMaster_V4_Product_Roadmap.md` (Ken giữ). Các mục §3 §4 �
 | Phần | Trạng thái |
 |---|---|
 | Tuần 1–8 Foundation | ✅ 32 bài đầy đủ chiều sâu |
-| Tuần 9–16 Common Core | ✅ 16 bài |
+| Tuần 9–16 Common Core | ✅ 16 bài + 4 bài thử `english.skill` (tuần 12) |
 | Tuần 17–24 Track | ⚠️ Chỉ có lộ trình + 1 bài nhập môn mỗi track |
 | Tuần 25–32 Internship | ⚠️ Chỉ có lộ trình |
 | Code Lab (JavaScript) | ✅ Web Worker, 6 drill, test tự động |
 | SQL Lab (SQLite WASM) | ✅ 5 database seed |
 | 8 agent rule-based | ✅ Mở dần theo tín hiệu |
 | PWA / offline | ✅ |
+| Kiểm tra ngữ pháp English (LanguageTool API) | ✅ Gợi ý, không chặn — xem §4 `grammar.js` |
+| Đồng bộ nhiều máy (Supabase) | ✅ Best-effort, không chặn học nếu mạng lỗi — xem §4 `sync.js` |
+| Workspace giả lập + folder thật | ✅ `vfs.js` (mọi máy) + `workspace.js` (Chrome/Edge desktop) |
 | Python trong browser | ❌ Release 2 (Pyodide) |
 | Model AI thật | ❌ Cần backend proxy giữ key |
 
-Tổng: **47 bài · 235 bài tập · 32 lab · ~15.000 dòng code tự viết.**
+Tổng: **51 bài · 235+ bài tập · 32 lab · ~15.000 dòng code tự viết.**
 
 ---
 
@@ -79,18 +82,27 @@ js/
     ui.js               $ / el / esc / mini / hl / toast / modal / sfx / speak
     db.js               IndexedDB 3 store (kv, files, sqlstate) + fallback localStorage
     state.js            state, XP, streak, mastery, readiness, export/import, migrate V3
+    sync.js             đồng bộ state nhiều máy qua Supabase — publishable key + mã UUID,
+                        best-effort (push lỗi mạng bị nuốt im lặng, không chặn học)
+    vfs.js              workspace giả lập trong IndexedDB (store 'files') — chạy mọi
+                        thiết bị, không cần quyền, khác hẳn workspace.js
+    workspace.js        folder THẬT trên máy qua File System Access API — chỉ
+                        Chrome/Edge desktop, nơi khác tự rơi về vfs.js/checklist
   data/                 ◀ CONTENT — sửa nội dung thì sửa ở đây
-    curriculum.js       registry, prerequisite, nextLesson, stats
+    curriculum.js       registry, prerequisite, nextLesson, stats, recap theo ngày/tuần
     foundation-a.js     tuần 1–4 (16 bài)
     foundation-b.js     tuần 5–8 (16 bài)
     core.js             tuần 9–16 (16 bài)
     tracks.js           metadata 3 track + lộ trình tuần 17–32 + 3 bài nhập môn
+    track-backend.js    nội dung đầy đủ track Backend tuần 17–24
     diagnostic.js       18 câu + 3 micro-task, chấm riêng 6 vùng
     sqlseeds.js         5 database (DDL + INSERT)
   engine/
     exercises.js        7 loại bài tập + hint 3 mức
     mission.js          Learn → English → Practice → Ship
     agents.js           8 agent + scan secret + review code + mở dần
+    grammar.js          check ngữ pháp/chính tả câu English qua LanguageTool API
+                        (free, không key) — gợi ý thôi, timeout cứng 8s, lỗi mạng im lặng bỏ qua
     runner.js           Code Lab JS + 6 drill
     sqlengine.js        SQLite WASM wrapper + dịch lỗi SQLite sang tiếng Việt
   screens/              onboarding, today, learn, labs, aistudio, me
@@ -114,12 +126,24 @@ Thêm bài mới = thêm object đúng shape này vào `data/`, không đụng e
   skills: ['programming'],   // programming|dsa|sql|linux|math|english
   outcomes: ['...'],
   theory: [{ h, text, code?, codeLabel?, note?: {kind,text}, terms?: [] }],
-  english: { vocabulary: [{term,meaning,example}] x5, sentence: {en,vi},
-             workplaceTask, taskHint, minWords },
+  english: { skill?: 'writing'|'reading'|'listening'|'speaking',  // mặc định 'writing' — bài cũ không cần sửa
+             vocabulary: [{term,meaning,example}] x5, sentence: {en,vi},
+             workplaceTask, taskHint, minWords,       // dùng khi skill === 'writing'
+             reading?: { passage, question, options: [], answerIndex, explain },
+             listening?: { lead?, audioText, question, blankAnswer, explain? },
+             speaking?: { prompt, minSeconds? } },
+             // 4 nhánh render ở mission.js renderEnglish() — chọn theo skill, không
+             // đụng engine khi thêm bài (bất biến §9). speaking dùng MediaRecorder,
+             // không có mic/quyền bị từ chối thì rơi về "tự nói to rồi Tiếp tục",
+             // không chặn gì (bất biến §5.1), giống cách workspace.js rơi về vfs.js.
   math: null | { intuition, code, check, checkOptions, checkAnswer, checkExplain },
   exercises: [ ... ],        // xem 7 loại ở engine/exercises.js
   lab: { task, why, runner: 'local'|'js'|'sql', evidenceType: 'text'|'url',
-         evidencePrompt, checklist: [], starter?, tests? },
+         evidencePrompt, checklist: [], starter?, tests?,
+         verify?: [{ path, type: 'dir'|'file', notEmpty?, hint? }] },
+         // verify CÓ thì bắt buộc qua mới ship được (xem bất biến #1 ở §5) —
+         // check bằng workspace giả lập (mọi máy, vfs.js) hoặc folder thật
+         // (Chrome/Edge desktop, workspace.js). hint hiện khi mục đó chưa qua.
   resources: [{title, note}],
 }
 ```
@@ -137,6 +161,7 @@ Thêm bài mới = thêm object đúng shape này vào `data/`, không đụng e
   career:   { cvReady, githubReady, applications, interviews, checklist, problemsSolved },
   labs:     { lastSqlDb, lastCodeDrill, drillsPassed, explained, sawError, ranCode },
   settings: { sound, bilingual },
+  sync:     { id, lastPushedAt, lastPulledAt },  // id = null nghĩa là chưa bật đồng bộ
   ui:       { moreOpen },
 }
 ```
@@ -148,9 +173,16 @@ Thêm bài mới = thêm object đúng shape này vào `data/`, không đụng e
 Đây là phần quan trọng nhất của file này. Mỗi dòng dưới đây là một quyết định
 có lý do, rất dễ bị "tối ưu" nhầm.
 
-1. **Không có gì chặn người học.** Không hearts, không mạng sống, không khoá bài
-   vì trả lời sai. Sai 2 lần → mở lại lý thuyết + hint miễn phí + câu đó quay
-   lại cuối để làm lại. **Hint không bao giờ tốn gem.**
+1. **Không có gì chặn người học vì TRẢ LỜI SAI.** Không hearts, không mạng
+   sống, không khoá bài vì trả lời sai. Sai 2 lần → mở lại lý thuyết + hint
+   miễn phí + câu đó quay lại cuối để làm lại. **Hint không bao giờ tốn gem.**
+   Ngoại lệ DUY NHẤT: bước Ship khi lesson có `lab.verify` — khi đó nút "Đã
+   ship" đòi `M.verifyOk === true` (workspace giả lập hoặc folder thật đã xác
+   nhận file/folder yêu cầu có thật), không chỉ tick checklist + dán text tuỳ
+   ý. Đây KHÔNG phải "chặn vì sai", mà chặn gian dối bằng chứng — vì 'ship'
+   chiếm 30% công thức mastery (nặng nhất trong 4 loại bằng chứng) và evidence
+   còn lưu vào Projects để dùng cho CV/phỏng vấn sau này, nên phải thật. Bài
+   không có `lab.verify` thì vẫn tự khai như cũ, không đổi gì.
 
 2. **Mastery ≠ XP.** XP đo nỗ lực. Mastery tính từ 4 loại bằng chứng
    (recall 15% / apply 35% / explain 20% / ship 30%). Readiness dùng trọng số
@@ -193,6 +225,12 @@ có lý do, rất dễ bị "tối ưu" nhầm.
 
 12. **Tăng `VERSION` trong `sw.js`** mỗi lần đổi file tĩnh, nếu không trình
     duyệt phục vụ bản cũ từ cache.
+
+13. **Mọi gọi mạng ra ngoài phải có timeout, không chỉ bắt lỗi.** `fetch()`
+    không tự reject khi server treo/không phản hồi — không có timeout thì
+    nút bấm đứng "Đang kiểm tra…" mãi (xem bug #6 ở §8). `grammar.js` dùng
+    `AbortSignal.timeout(8000)`. Bất cứ chỗ nào gọi `fetch` ra ngoài app
+    (LanguageTool, Supabase) đều phải nghĩ tới timeout, không chỉ try/catch.
 
 ---
 
@@ -242,12 +280,15 @@ Chỉ khi thực sự cần. Giữ `agents.js` làm fallback offline: acceptance
 | IndexedDB, không localStorage | Code Lab + SQL database vượt giới hạn 5MB |
 | Không framework | Zero build step, Ken đọc được toàn bộ code |
 | Vẽ bằng `innerHTML` + `esc()` | Đơn giản, đủ nhanh ở quy mô này; `esc()` là ranh giới an toàn |
+| Đồng bộ dùng Supabase publishable key + mã UUID, không auth thật | Đủ cho app cá nhân một người dùng; publishable key thiết kế để lộ công khai, bảo vệ bằng RLS phía server — không vi phạm bất biến §5.4 (cái đó nói về key model AI) |
+| Grammar check qua LanguageTool public API, không tự implement | Miễn phí, không cần key, đủ tốt cho mục đích gợi ý — không phải cổng chặn nên không cần chính xác tuyệt đối |
+| Hai hệ workspace song song (`vfs.js` ảo + `workspace.js` thật) thay vì chọn một | `workspace.js` cần File System Access API (chỉ Chrome/Edge desktop); không có `vfs.js` thì điện thoại/Firefox/Safari không dùng được lab `runner:'local'` |
 
 ---
 
 ## 8. Bug đã gặp — đừng để tái diễn
 
-Cả 5 đều do test bắt, không phải do đọc code:
+5 cái đầu do test bắt; #6 do Ken chụp màn hình báo trực tiếp:
 
 1. **`flush()` bỏ qua lần ghi khi đang ghi** → mất 50 XP của bước Ship. Sửa:
    cờ `dirty` + vòng lặp.
@@ -259,9 +300,16 @@ Cả 5 đều do test bắt, không phải do đọc code:
    của tab kia. Sửa: hai timer riêng.
 5. **Test chạy lại code từ đầu mỗi lần** → `console.log` cấp cao nhất in lặp 4
    lần. Sửa: phần test dùng console câm, chỉ giữ output lần chạy chính.
+6. **`checkGrammar()` gọi `fetch` không timeout** → nếu LanguageTool API
+   treo/không phản hồi, nút "🔍 Kiểm tra ngữ pháp" đứng mãi ở "Đang kiểm
+   tra…", không bao giờ reset (try/finally không cứu được vì bản thân
+   `await fetch` không bao giờ resolve/reject). Sửa: thêm
+   `signal: AbortSignal.timeout(8000)` trong `grammar.js`.
 
-Mẫu chung: **race giữa async và điều hướng**. Khi thêm code có `await` rồi chạm
-DOM hoặc ghi state, hãy nghĩ "nếu người học rời màn hình giữa chừng thì sao".
+Mẫu chung: **race giữa async và điều hướng** (bug 1–5), và **mạng ngoài không
+tự có timeout** (bug 6). Khi thêm code có `await` rồi chạm DOM/state, nghĩ
+"nếu người học rời màn hình giữa chừng thì sao". Khi thêm `fetch` ra ngoài
+app, nghĩ "nếu server kia không bao giờ trả lời thì sao".
 
 ---
 
